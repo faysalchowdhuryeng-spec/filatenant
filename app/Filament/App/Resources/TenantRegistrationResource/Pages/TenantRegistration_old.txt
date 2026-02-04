@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Filament\App\Resources\TenantRegistrationResource\Pages;
+
+use App\Models\Tenant;
+use App\Models\User;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Form;
+use Filament\Pages\Tenancy\RegisterTenant;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
+
+class TenantRegistration extends RegisterTenant
+{
+    public static function getLabel(): string
+    {
+        return 'Register Your Company';
+    }
+
+    public function form(Form $form): Form
+    {
+        return $form
+            ->schema([
+                TextInput::make('name')
+                    ->label('Company Name')
+                    ->required()
+                    ->maxLength(255),
+
+                TextInput::make('email')
+                    ->label('Company Email')
+                    ->email()
+                    ->required()
+                    ->unique(Tenant::class, 'email'),
+
+                TextInput::make('phone')
+                    ->label('Phone Number')
+                    ->tel()
+                    ->maxLength(20),
+            ])
+            ->columns(2);
+    }
+
+    protected function handleRegistration(array $data): Tenant
+    {
+        return DB::transaction(function () use ($data) {
+            // ১. টেন্যান্ট তৈরি করুন
+            $tenant = Tenant::create([
+                'name' => $data['name'],
+                'email' => $data['email'],
+                'phone' => $data['phone'] ?? null,
+                'status' => 'active',
+            ]);
+
+            /** @var User $user */
+            $user = Auth::user(); // এখানে ইনটেলিপেন্স এরর দূর করতে টাইপ হিন্ট দেওয়া হয়েছে
+
+            // ২. ইউজারকে টেন্যান্টের সাথে যুক্ত করা
+            $user->tenant_id = $tenant->id;
+            $user->save();
+
+            // ৩. Spatie Team ID সেট করা (যাতে team_id cannot be null এরর না আসে)
+            if (config('permission.teams')) {
+                setPermissionsTeamId($tenant->id);
+            }
+
+            // setPermissionsTeamId($tenant->id);
+
+            // ৪. রোল অ্যাসাইন করা (নিশ্চিত করুন 'panel_admin' ডাটাবেসে আছে)
+            // $user->assignRole('panel_admin');
+            $user->syncRoles(['panel_admin']);
+
+            return $tenant;
+        });
+    }
+}
